@@ -1,7 +1,7 @@
 // Collects logs from this project's containers and sends them to Loki.
 discovery.docker "containers" {
 	host = "unix:///var/run/docker.sock"
-
+	refresh_interval = "5s"
 	filter {
 		name   = "label"
 		values = ["com.docker.compose.project=observability"]

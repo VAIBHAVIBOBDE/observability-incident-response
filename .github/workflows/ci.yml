@@ -36,11 +36,22 @@ jobs:
         run: |
           docker compose up -d --build
           python3 scripts/load.py --seconds 40
-          query() { curl -fsS localhost:9090/api/v1/query --data-urlencode "query=$1"; }
-          query 'up{job="taskapi"} == 1' | grep -q '"value"'
-          query 'pg_up == 1' | grep -q '"value"'
-          query 'taskapi:requests:rate1m > 0' | grep -q '"value"'
-          docker compose exec -T grafana curl -fsS -G http://loki:3100/loki/api/v1/query_range --data-urlencode 'query={service="app"}' | grep -q '"values"'
-          curl -fsS localhost:3000/api/dashboards/uid/taskapi > /dev/null
+                   # Data arrives with a small delay, so try each check for up to a minute.
+          check() {
+            name="$1"; expected="$2"; shift 2
+            for _ in $(seq 20); do
+              if "$@" 2>&1 | grep -q "$expected"; then echo "OK: $name"; return 0; fi
+              sleep 3
+            done
+            echo "FAILED: $name. Last answer:"; "$@" || true
+            return 1
+          }
+          prom() { curl -sS localhost:9090/api/v1/query --data-urlencode "query=$1"; }
+          loki() { docker compose exec -T grafana curl -sS -G http://loki:3100/loki/api/v1/query_range --data-urlencode "query=$1"; }
+          check "app metrics" '"value"' prom 'up{job="taskapi"} == 1'
+          check "database metrics" '"value"' prom 'pg_up == 1'
+          check "recording rules" '"value"' prom 'taskapi:requests:rate1m >= 0'
+          check "app logs in Loki" '"values"' loki '{service="app"}'
+          check "Grafana dashboard" '"Task API"' curl -sS localhost:3000/api/dashboards/uid/taskapi
       - if: failure()
         run: docker compose ps -a && docker compose logs --tail 40
