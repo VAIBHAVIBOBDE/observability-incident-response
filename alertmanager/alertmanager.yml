@@ -1,0 +1,20 @@
+# Alerts appear at http://localhost:9093. To also get them in Discord:
+#   1. Save your webhook URL in alertmanager/discord-webhook (ignored by Git).
+#   2. Uncomment discord_configs below and restart alertmanager.
+route:
+  receiver: default
+  group_by: [alertname]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+
+receivers:
+  - name: default
+    # discord_configs:
+    #   - webhook_url_file: /etc/alertmanager/discord-webhook
+
+# When the database is down, errors and slow requests are symptoms.
+# Show the cause and hide the symptoms.
+inhibit_rules:
+  - source_matchers: [alertname="DatabaseDown"]
+    target_matchers: [alertname=~"HighErrorRate|HighLatency"]

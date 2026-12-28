@@ -1,0 +1,52 @@
+groups:
+  - name: taskapi
+    rules:
+      # Pre-computed values, shared by the alerts and the dashboard.
+      - record: taskapi:requests:rate1m
+        expr: sum(rate(http_requests_total{job="taskapi"}[1m]))
+      - record: taskapi:error_ratio:rate1m
+        expr: |
+          (sum(rate(http_requests_total{job="taskapi",status=~"5.."}[1m])) or vector(0))
+            / (sum(rate(http_requests_total{job="taskapi"}[1m])) > 0)
+      - record: taskapi:latency_seconds:p95_1m
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="taskapi"}[1m])))
+
+      - alert: TaskapiDown
+        expr: up{job="taskapi"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: Prometheus cannot reach the Task API
+          runbook: docs/runbook.md#taskapidown
+
+      - alert: DatabaseDown
+        expr: pg_up == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: PostgreSQL is not accepting connections
+          runbook: docs/runbook.md#databasedown
+
+      - alert: DatabaseMetricsMissing
+        expr: up{job="postgres"} == 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: The database is not being monitored, so DatabaseDown cannot fire
+          runbook: docs/runbook.md#databasemetricsmissing
+
+      - alert: HighErrorRate
+        expr: taskapi:error_ratio:rate1m > 0.05
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of requests are failing"
+          runbook: docs/runbook.md#higherrorrate
+
+      - alert: HighLatency
+        expr: taskapi:latency_seconds:p95_1m > 1
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: "The slowest 5% of requests take {{ $value | humanizeDuration }} or more"
+          runbook: docs/runbook.md#highlatency

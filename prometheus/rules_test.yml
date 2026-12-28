@@ -1,0 +1,59 @@
+# Run with: promtool test rules prometheus/rules_test.yml
+rule_files: [rules.yml]
+evaluation_interval: 15s
+
+tests:
+  - name: 10% errors fire HighErrorRate, but only after a minute
+    interval: 15s
+    input_series:
+      - series: http_requests_total{job="taskapi",status="200"}
+        values: 0+90x20
+      - series: http_requests_total{job="taskapi",status="503"}
+        values: 0+10x20
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: HighErrorRate
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: 10% of requests are failing
+              runbook: docs/runbook.md#higherrorrate
+
+  - name: healthy traffic stays quiet
+    interval: 15s
+    input_series:
+      - series: http_requests_total{job="taskapi",status="200"}
+        values: 0+100x20
+      - series: up{job="taskapi"}
+        values: 1x20
+      - series: pg_up
+        values: 1x20
+    alert_rule_test:
+      - { eval_time: 4m, alertname: HighErrorRate, exp_alerts: [] }
+      - { eval_time: 4m, alertname: TaskapiDown, exp_alerts: [] }
+      - { eval_time: 4m, alertname: DatabaseDown, exp_alerts: [] }
+
+  - name: a short restart does not page anyone
+    interval: 15s
+    input_series:
+      - series: up{job="taskapi"}
+        values: 1x4 0x2 1x10
+    alert_rule_test:
+      - { eval_time: 1m45s, alertname: TaskapiDown, exp_alerts: [] }
+
+  - name: a real outage does
+    interval: 15s
+    input_series:
+      - series: up{job="taskapi"}
+        values: 1x4 0x10
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: TaskapiDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: taskapi }
+            exp_annotations:
+              summary: Prometheus cannot reach the Task API
+              runbook: docs/runbook.md#taskapidown
